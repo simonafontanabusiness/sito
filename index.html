@@ -120,6 +120,21 @@
         .hero-photo img { width:100%; height:100%; object-fit:cover; object-position:center top; display:block; }
 
         /* ═══ PROBLEMA ═══ */
+        .check-band { background:var(--bg-warm); }
+        .check-inner { max-width:var(--max-w); margin:0 auto; display:grid; grid-template-columns:1.1fr .9fr; gap:3rem; align-items:center; }
+        .check-inner .section-sub { margin-bottom:1.75rem; }
+        .check-note { font-size:.85rem; color:var(--text-sec); margin-top:.9rem; }
+        .check-card { background:var(--bg-white); border-radius:var(--radius); padding:1.6rem 1.5rem 1.3rem; box-shadow:var(--shadow-md); }
+        .check-card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; font-size:.8rem; font-weight:600; color:var(--text-sec); }
+        .check-card-top span:last-child { white-space:nowrap; background:var(--bg-warm); border-radius:999px; padding:.15rem .7rem; }
+        .check-score { font-size:3.4rem; font-weight:800; letter-spacing:-.04em; line-height:1; margin:.6rem 0 .2rem; }
+        .check-score small { font-size:1rem; font-weight:600; color:var(--text-sec); letter-spacing:0; }
+        .check-scale { display:flex; gap:3px; height:12px; margin:1.1rem 0 .6rem; position:relative; }
+        .check-scale i { flex:1; border-radius:3px; }
+        .check-scale i:nth-child(1) { flex:2; background:#E3D3BF; } .check-scale i:nth-child(2) { background:#E7B394; } .check-scale i:nth-child(3) { background:var(--terra); } .check-scale i:nth-child(4) { background:var(--navy); }
+        .check-scale b { position:absolute; left:64%; top:-5px; width:6px; height:22px; margin-left:-3px; border-radius:3px; background:var(--navy); box-shadow:0 0 0 3px #fff; }
+        .check-levels { display:grid; grid-template-columns:2fr 1fr 1fr 1fr; gap:3px; font-size:.72rem; color:var(--text-sec); line-height:1.3; }
+        .check-levels span:nth-child(3) { color:var(--terra); font-weight:700; }
         .problema { background:var(--bg-deep); color:var(--text-on-dark); }
         .problema-inner { max-width:var(--max-w); margin:0 auto; }
         .problema-heading {
@@ -380,6 +395,7 @@
             .hero-photo-col { order:-1; max-width:280px; margin:0 auto; }
             .hero-photo { aspect-ratio:1/1; }
             .problema-grid { grid-template-columns:1fr; }
+            .check-inner { grid-template-columns:1fr; gap:2rem; }
             .servizi-grid { grid-template-columns:1fr; }
             .steps { grid-template-columns:1fr 1fr; gap:2rem; }
             .steps::before { display:none; }
@@ -419,6 +435,7 @@
 <nav>
     <a href="#" class="nav-logo">Simona Fontana</a>
     <ul class="nav-links" id="nav-links">
+        <li><a href="/check">Check gratuito</a></li>
         <li><a href="#servizi">Servizi</a></li>
         <li><a href="#come-lavoro">Come lavoro</a></li>
         <li><a href="#seminario">Seminario</a></li>
@@ -461,6 +478,28 @@
     </div>
 </section>
 
+<!-- ══════════ CHECK PRONTEZZA ALLA VENDITA ══════════ -->
+<section class="check-band" id="check">
+    <div class="check-inner">
+        <div>
+            <p class="section-eyebrow">Stai pensando di vendere l'azienda?</p>
+            <h2 class="section-heading">Scopri quanto è pronta per un compratore</h2>
+            <p class="section-sub">Un check gratuito di circa 8 minuti ti dà il tuo indice di prontezza alla vendita, da 0 a 100, e ti mostra dove guarderebbe per primo chi vuole comprarla.</p>
+            <a href="/check" class="btn btn-warm">
+                Fai il check gratuito
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </a>
+            <p class="check-note">Gratuito, riservato e senza impegno.</p>
+        </div>
+        <a href="/check" class="check-card" style="text-decoration:none;color:inherit" aria-label="Esempio di indice di prontezza alla vendita: 64 su 100, livello Quasi pronta">
+            <div class="check-card-top"><span>Indice di prontezza alla vendita</span><span>Esempio</span></div>
+            <div class="check-score">64 <small>su 100</small></div>
+            <div class="check-scale" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+            <div class="check-levels" aria-hidden="true"><span>Da costruire</span><span>In cammino</span><span>Quasi pronta</span><span>Pronta per il mercato</span></div>
+        </a>
+    </div>
+</section>
+
 <!-- ══════════ IL PROBLEMA ══════════ -->
 <section class="problema" id="problema">
     <div class="problema-inner reveal">
@@ -473,6 +512,7 @@
                 <div class="problema-card-icon">🏭</div>
                 <h3>Stai pensando di vendere o passare l'azienda</h3>
                 <p>Hai costruito qualcosa di importante. Vuoi farlo bene, capire quanto vale davvero, e non lasciare nulla al caso. Ma non sai da dove iniziare.</p>
+                <p style="margin-top:.75rem"><a href="/check" style="color:var(--amber);font-weight:600">Parti dal check gratuito</a></p>
             </div>
             <div class="problema-card">
                 <div class="problema-card-icon">🧭</div>
