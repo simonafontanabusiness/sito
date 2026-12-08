@@ -125,6 +125,7 @@ details p+p{margin-top:-8px}
 .status.ok{background:var(--ok-bg);color:var(--ok)}
 .status.bad{background:var(--err-bg);color:var(--err)}
 .status.bad a{color:inherit;font-weight:600}
+.status .mailbtn{display:inline-block;margin:8px 8px 0 0;border:2px solid currentColor;border-radius:999px;padding:8px 16px;min-height:44px;font-weight:600;font-size:15px;text-decoration:none;color:inherit}
 .status button{display:inline-block;margin-top:8px;background:none;border:2px solid currentColor;border-radius:999px;padding:6px 16px;min-height:44px;font-weight:600;font-size:15px;font-family:inherit;color:inherit;cursor:pointer}
 
 footer{padding:36px max(5vw,20px) 44px;font-size:15px;color:var(--soft);border-top:1px solid var(--line)}
@@ -271,7 +272,7 @@ footer p{max-width:60ch}
 const EMAIL="simona@simonafontana.com";
 const ENDPOINT="https://formsubmit.co/ajax/"+EMAIL;
 const PRIVACY_URL="https://simonafontana.com/privacy";
-const ESITO="sf-check-esito";
+const ESITO="sf-check-esito-v2";
 const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id);
@@ -308,16 +309,45 @@ const store={
  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},
  del(k){try{localStorage.removeItem(k)}catch(e){}}
 };
-async function post(body){
- const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),15000);
+/* Invio: prima la funzione del sito (/api/invia: mail con Brevo e copia in archivio su Cloudflare),
+   poi FormSubmit come riserva. Se non riesce nessuno dei due, l'invio resta in attesa nel browser
+   e riparte da solo alla visita successiva. */
+const SEND_FN="/api/invia";
+const PENDING="sf-invii-in-attesa";
+let lastBody=null;
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+async function call(url,body){
+ const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),12000);
  try{
-  const r=await fetch(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(Object.assign({_template:"table",_captcha:"false"},body)),signal:ctl.signal});
-  if(!r.ok)return false;
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),signal:ctl.signal});
   const j=await r.json().catch(()=>({}));
-  return j.success===true||j.success==="true";
- }catch(e){return false}finally{clearTimeout(tm)}
+  return{ok:r.ok,j};
+ }catch(e){return{ok:false,j:{}}}finally{clearTimeout(tm)}
 }
-function failMsg(what,extra=""){return `Non sono riuscita a ricevere ${what}. Controlla la connessione e riprova, oppure scrivimi a <a href="mailto:${EMAIL}">${EMAIL}</a>.${extra}<br><button type="button" data-retry="1">Riprova l'invio</button>`}
+async function deliver(body){
+ const full=Object.assign({_template:"table",_captcha:"false"},body);
+ const a=await call(SEND_FN,full);
+ if(a.ok&&a.j.sent)return true;
+ const b=await call(ENDPOINT,full);
+ if(b.ok&&(b.j.success===true||b.j.success==="true"))return true;
+ return!!(a.ok&&a.j.saved);
+}
+async function post(body){
+ lastBody=body;
+ const ok=await deliver(body);
+ let q=(store.get(PENDING)||[]).filter(x=>!same(x,body));
+ if(!ok)q.push(body);
+ q.length?store.set(PENDING,q.slice(-5)):store.del(PENDING);
+ return ok;
+}
+(async()=>{const q=store.get(PENDING);if(!Array.isArray(q)||!q.length)return;const left=[];for(const b of q){if(!(await deliver(b)))left.push(b)}left.length?store.set(PENDING,left):store.del(PENDING)})();
+function mailtoHref(){
+ const b=lastBody||{};
+ let t=Object.entries(b).filter(([k])=>k[0]!=="_").map(([k,v])=>k+": "+v).join("\n");
+ if(t.length>900)t=t.slice(0,900)+"…";
+ return`mailto:${EMAIL}?subject=${encodeURIComponent(b._subject||"Dal sito")}&body=${encodeURIComponent(t)}`;
+}
+function failMsg(what,extra=""){return `Non sono riuscita a ricevere ${what} in questo momento. Riprova tra poco oppure usa la tua email: il messaggio è già pronto.${extra}<br><a class="mailbtn" href="${esc(mailtoHref())}">Manda con la tua email</a><button type="button" data-retry="1">Riprova l'invio</button>`}
 
 const esito=store.get(ESITO);
 const has=!!(esito&&esito.result&&esito.contact&&esito.contact.email);

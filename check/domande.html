@@ -123,6 +123,7 @@ details p+p{margin-top:-8px}
 .status.ok{background:var(--ok-bg);color:var(--ok)}
 .status.bad{background:var(--err-bg);color:var(--err)}
 .status.bad a{color:inherit;font-weight:600}
+.status .mailbtn{display:inline-block;margin:8px 8px 0 0;border:2px solid currentColor;border-radius:999px;padding:8px 16px;min-height:44px;font-weight:600;font-size:15px;text-decoration:none;color:inherit}
 .status button{display:inline-block;margin-top:8px;background:none;border:2px solid currentColor;border-radius:999px;padding:6px 16px;min-height:44px;font-weight:600;font-size:15px;font-family:inherit;color:inherit;cursor:pointer}
 
 footer{padding:36px max(5vw,20px) 44px;font-size:15px;color:var(--soft);border-top:1px solid var(--line)}
@@ -249,7 +250,7 @@ fieldset.q.miss legend::after{content:" Manca la risposta";font-size:14px;font-w
 const EMAIL="simona@simonafontana.com";
 const ENDPOINT="https://formsubmit.co/ajax/"+EMAIL;
 const PRIVACY_URL="https://simonafontana.com/privacy";
-const ESITO="sf-check-esito";
+const ESITO="sf-check-esito-v2";
 const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id);
@@ -271,12 +272,6 @@ const LIV=[
  [80,100,"Pronta per il mercato","var(--l4)","L'azienda può presentarsi ai compratori con le carte in ordine."]
 ];
 const lvlOf=v=>LIV.find(([a,b])=>v>=a&&v<=b);
-const OBIETTIVI=[
- ["Contratti scritti con i clienti principali",6],
- ["Numeri aggiornati ogni mese",6],
- ["Un responsabile commerciale accanto a te",5],
- ["Spese personali fuori dall'azienda",6]
-];
 function scaleHTML(val,low,high){
  const mk=low==null?`<span class="mk" style="left:${val}%"></span>`:`<span class="rg" style="left:${low}%;width:${high-low}%"></span>`;
  return `<div class="scale" aria-hidden="true"><div class="bands"><i></i><i></i><i></i><i></i></div>${mk}<div class="ticks"><span style="left:0">0</span><span style="left:40%">40</span><span style="left:60%">60</span><span style="left:80%">80</span><span style="left:100%">100</span></div></div>`;
@@ -286,32 +281,65 @@ const store={
  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},
  del(k){try{localStorage.removeItem(k)}catch(e){}}
 };
-async function post(body){
- const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),15000);
+/* Invio: prima la funzione del sito (/api/invia: mail con Brevo e copia in archivio su Cloudflare),
+   poi FormSubmit come riserva. Se non riesce nessuno dei due, l'invio resta in attesa nel browser
+   e riparte da solo alla visita successiva. */
+const SEND_FN="/api/invia";
+const PENDING="sf-invii-in-attesa";
+let lastBody=null;
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+async function call(url,body){
+ const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),12000);
  try{
-  const r=await fetch(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(Object.assign({_template:"table",_captcha:"false"},body)),signal:ctl.signal});
-  if(!r.ok)return false;
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),signal:ctl.signal});
   const j=await r.json().catch(()=>({}));
-  return j.success===true||j.success==="true";
- }catch(e){return false}finally{clearTimeout(tm)}
+  return{ok:r.ok,j};
+ }catch(e){return{ok:false,j:{}}}finally{clearTimeout(tm)}
 }
-function failMsg(what,extra=""){return `Non sono riuscita a ricevere ${what}. Controlla la connessione e riprova, oppure scrivimi a <a href="mailto:${EMAIL}">${EMAIL}</a>.${extra}<br><button type="button" data-retry="1">Riprova l'invio</button>`}
+async function deliver(body){
+ const full=Object.assign({_template:"table",_captcha:"false"},body);
+ const a=await call(SEND_FN,full);
+ if(a.ok&&a.j.sent)return true;
+ const b=await call(ENDPOINT,full);
+ if(b.ok&&(b.j.success===true||b.j.success==="true"))return true;
+ return!!(a.ok&&a.j.saved);
+}
+async function post(body){
+ lastBody=body;
+ const ok=await deliver(body);
+ let q=(store.get(PENDING)||[]).filter(x=>!same(x,body));
+ if(!ok)q.push(body);
+ q.length?store.set(PENDING,q.slice(-5)):store.del(PENDING);
+ return ok;
+}
+(async()=>{const q=store.get(PENDING);if(!Array.isArray(q)||!q.length)return;const left=[];for(const b of q){if(!(await deliver(b)))left.push(b)}left.length?store.set(PENDING,left):store.del(PENDING)})();
+function mailtoHref(){
+ const b=lastBody||{};
+ let t=Object.entries(b).filter(([k])=>k[0]!=="_").map(([k,v])=>k+": "+v).join("\n");
+ if(t.length>900)t=t.slice(0,900)+"…";
+ return`mailto:${EMAIL}?subject=${encodeURIComponent(b._subject||"Dal sito")}&body=${encodeURIComponent(t)}`;
+}
+function failMsg(what,extra=""){return `Non sono riuscita a ricevere ${what} in questo momento. Riprova tra poco oppure usa la tua email: il messaggio è già pronto.${extra}<br><a class="mailbtn" href="${esc(mailtoHref())}">Manda con la tua email</a><button type="button" data-retry="1">Riprova l'invio</button>`}
 
-const STORE="sf-check-v3";
+const STORE="sf-check-v4";
 const STEPS=["La tua azienda","Tu e i soci","I numeri","Clienti e persone","Regole e strumenti","Dove ti mando il risultato"];
 const Q=[
  {s:0,id:"settore",t:"In che settore lavora l'azienda?",o:["Manifattura","Commercio e distribuzione","Servizi alle imprese","Costruzioni e impianti","Altro"],other:4,otherLabel:"Quale settore?"},
  {s:0,id:"fatturato",t:"Quanto ha fatturato l'azienda nell'ultimo anno?",o:["Meno di 5 milioni","Da 5 a 10 milioni","Da 10 a 20 milioni","Da 20 a 30 milioni","Più di 30 milioni"]},
  {s:0,id:"dipendenti",t:"Quante persone lavorano in azienda?",o:["Fino a 15","Da 16 a 30","Da 31 a 50","Da 51 a 100","Più di 100"]},
  {s:0,id:"zona",t:"Dove ha sede?",o:["Lombardia","Altro Nord Italia","Centro Italia","Sud e isole"]},
- {s:1,id:"motivo",a:"PRO",t:"Perché stai pensando di vendere?",o:[["Voglio andare in pensione o fare un passo indietro",3],["Non c'è un successore in famiglia",3],["Cerco un socio che faccia crescere l'azienda",3],["Ho ricevuto un'offerta e voglio capire",2],["Ci sto solo pensando",1]]},
+ {s:0,id:"immobile",t:"L'immobile in cui lavora l'azienda è di proprietà o in affitto?",o:["Di proprietà dell'azienda","Di proprietà mia o della mia famiglia, in affitto all'azienda","In affitto da altri","In leasing","In parte di proprietà, in parte in affitto"]},
+ {s:1,id:"motivo",a:"PRO",multi:true,t:"Perché stai pensando di vendere?",h:"Puoi scegliere più risposte.",o:[["Voglio andare in pensione o fare un passo indietro",3],["Non c'è un successore in famiglia",3],["Voglio passare l'azienda ai figli",3],["Cerco un socio che faccia crescere l'azienda",3],["Voglio far entrare un socio di minoranza",3],["Ho ricevuto un'offerta e voglio capire",2],["Ci sto solo pensando",1]]},
  {s:1,id:"soci",a:"PRO",t:"I soci sono d'accordo sulla vendita?",o:[["Ho tutte le quote io",3],["Sì, ne abbiamo parlato e siamo allineati",3],["Più o meno, non ne abbiamo parlato a fondo",1],["No, oppure ci sono familiari con idee diverse",0]]},
- {s:1,id:"cifra",a:"PRO",t:"La cifra che hai in mente per la vendita da dove viene?",o:[["Da una valutazione fatta da un professionista",3],["Dai valori tipici delle vendite nel mio settore",2],["Non ho ancora una cifra",1],["Da quello che ha preso un collega",0],["Da quello che mi serve",0]]},
- {s:1,id:"tempi",a:"PRO",t:"In quanto tempo vorresti vendere?",o:[["Tra 1 e 2 anni",3],["Oltre 2 anni",3],["Non lo so ancora",2],["Entro 12 mesi",1]]},
+ {s:1,id:"cifra",a:"PRO",t:"La cifra che hai in mente per la vendita da dove viene?",o:[["Da una valutazione fatta da un professionista",3],["Dai valori tipici delle vendite nel mio settore",2],["Non ho ancora una cifra",1],["Da quello che ha preso un collega",0],["Ho una cifra minima per i progetti dopo la vendita",0]]},
+ {s:1,id:"tempi",a:"PRO",t:"In quanto tempo vorresti vendere?",o:[["Entro 12 mesi",1],["Tra 1 e 2 anni",3],["Oltre 2 anni",3],["Non lo so ancora",2]]},
  {s:2,id:"bilanci",a:"FIN",t:"Gli ultimi tre bilanci sono approvati e depositati?",o:[["Sì, tutti",3],["Manca l'ultimo",1],["No, oppure non lo so",0]]},
  {s:2,id:"andamento",a:"FIN",t:"Durante l'anno sai come sta andando l'azienda?",o:[["Sì, ho numeri aggiornati ogni mese o trimestre",3],["Li guardo una o due volte l'anno",1],["Aspetto il bilancio",0]]},
+ {s:2,id:"margine",t:"Che margine fa l'azienda?",h:"Quanto resta su 100 euro di fatturato prima di tasse, interessi e ammortamenti: è quello che si sente chiamare EBITDA.",o:["Meno del 5%","Tra il 5% e il 10%","Tra il 10% e il 15%","Tra il 15% e il 20%","Più del 20%","Non lo so con precisione"]},
+ {s:2,id:"debiti",t:"Quanto pesano i debiti con le banche?",h:"Mutui, finanziamenti e fidi usati, meno i soldi in cassa, confrontati con il fatturato di un anno.",o:["Nessun debito, oppure ho più soldi in cassa che debiti","Meno del 10% del fatturato","Tra il 10% e il 30% del fatturato","Più del 30% del fatturato","Non lo so con precisione"]},
  {s:2,id:"personali",a:"FIN",t:"In azienda passano spese personali o di familiari?",h:"Per esempio auto, telefoni o familiari assunti.",o:[["No",3],["Sì, e saprei dire quanto valgono",2],["Sì, ma non saprei dire quanto",1]]},
- {s:2,id:"crediti",a:"FIN",t:"Le fatture da incassare e la merce in magazzino sono sotto controllo?",o:[["Sì, sono aggiornate e senza sorprese",3],["Ci sono fatture vecchie non incassate o merce ferma da sistemare",1],["Non saprei dirlo",1]]},
+ {s:2,id:"crediti",a:"FIN",t:"Le fatture da incassare sono sotto controllo?",o:[["Sì, i clienti pagano nei tempi e non ci sono sorprese",3],["Ci sono fatture vecchie non incassate da sistemare",1],["Non saprei dirlo",1]]},
+ {s:2,id:"magazzino",a:"FIN",t:"E il magazzino?",o:[["Non abbiamo magazzino, o è molto piccolo",3],["È aggiornato e senza merce ferma",3],["C'è merce ferma da tempo da sistemare",1],["Il magazzino è parte del valore (per esempio vino o conserve)",2],["Non saprei dirlo",1]]},
  {s:2,id:"fisco",a:"FIS",t:"Tasse e contributi sono in regola?",h:"Il DURC è il certificato che attesta che i contributi sono pagati.",o:[["Sì, tutto pagato e DURC regolare",3],["Ho delle rateizzazioni che pago regolarmente",2],["Ci sono debiti scaduti o verifiche in corso",0]]},
  {s:3,id:"cliente",a:"COM",t:"Quanto pesa il tuo cliente più grande sul fatturato?",o:[["Meno del 15%",3],["Tra il 15% e il 30%",2],["Tra il 30% e il 50%",1],["Più del 50%",0],["Non lo so con precisione",1]]},
  {s:3,id:"relazioni",a:"COM",t:"Chi segue i clienti più importanti?",o:[["Commerciali o responsabili dedicati",3],["Un po' io, un po' i miei collaboratori",2],["Solo io",0]]},
@@ -333,7 +361,8 @@ const TIPS={
  bilanci:["Perché l'ultimo bilancio non è ancora depositato? Ci sono rettifiche in sospeso?","Chiedi al tuo commercialista di approvare e depositare i bilanci che mancano.","Ultimi tre bilanci approvati e depositati"],
  andamento:["Mi mostri l'andamento mese per mese degli ultimi due anni, confrontato con le previsioni?","Chiedi all'amministrazione o al commercialista una pagina al mese con fatturato, margine e soldi in cassa.","Situazione dei conti dell'anno in corso"],
  personali:["Quali costi sparirebbero con te fuori dall'azienda, e quanto valgono?","Fai un elenco delle spese personali o di familiari che passano in azienda, con quanto valgono in un anno.","Elenco delle spese personali e familiari in azienda"],
- crediti:["Quante fatture sono scadute da oltre 90 giorni, e quanta merce non si muove da un anno?","Fatti estrarre le fatture scadute da più di sei mesi e la merce ferma da più di un anno.","Elenco delle fatture scadute e inventario di magazzino"],
+ crediti:["Quante fatture sono scadute da oltre 90 giorni, e con quali clienti?","Fatti estrarre le fatture scadute da più di sei mesi e decidi per ognuna se sollecitarla o svalutarla.","Elenco delle fatture scadute"],
+ magazzino:["Quanta merce non si muove da un anno, e con quale criterio la valutate?","Fatti fare l'elenco della merce ferma da più di un anno. Se il magazzino acquista valore con il tempo, come il vino, fallo inventariare e valorizzare.","Inventario di magazzino con i criteri di valutazione",1],
  fisco:["Quali debiti avete con il fisco e con gli enti previdenziali, e con quale ente? Quali verifiche sono aperte?","Chiedi al tuo commercialista un quadro aggiornato di rateizzazioni e verifiche, con importi e scadenze.","DURC aggiornato e piano delle rateizzazioni"],
  cliente:["Quanto pesano i primi cinque clienti, e che contratto avete con ciascuno?","Calcola quanto hanno pesato i primi cinque clienti sul fatturato di ciascuno degli ultimi tre anni.","Fatturato per cliente degli ultimi tre anni"],
  relazioni:["Chi conosce davvero i clienti, oltre a te? Me lo presenti?","Scegli un cliente importante e comincia a seguirlo insieme a un collaboratore.","Elenco dei clienti principali con chi li segue"],
@@ -356,9 +385,44 @@ const FORTE={
  TEC:"I dati si estraggono in fretta: i controlli del compratore saranno più rapidi.",
  ESG:"Hai già dati su ambiente e persone: un punto a favore con clienti e banche."
 };
+const OBJ={
+ motivo:["I tuoi obiettivi per la vendita messi per iscritto",1],
+ soci:[null,null,["Soci e familiari d'accordo sulla vendita",3],["Soci e familiari d'accordo sulla vendita",6]],
+ cifra:["Una stima del valore fatta da un professionista",2],
+ tempi:["Un calendario realistico per la vendita",1],
+ bilanci:["Gli ultimi tre bilanci approvati e depositati",3],
+ andamento:["Numeri aggiornati ogni mese",3],
+ personali:[null,["Spese personali fuori dall'azienda",6],["Spese personali contate e portate fuori dall'azienda",6]],
+ crediti:[null,["Fatture scadute incassate o sistemate",3],["Un elenco aggiornato delle fatture da incassare",1]],
+ magazzino:[null,null,["Merce ferma venduta o svalutata",6],["Magazzino inventariato e valorizzato",3],["Un inventario di magazzino aggiornato",3]],
+ fisco:[null,["Un quadro chiaro delle rateizzazioni in corso",1],["Debiti scaduti con fisco ed enti sistemati",6]],
+ cliente:[null,["Il primo cliente sotto il 15% del fatturato",12],["Il primo cliente sotto il 30% del fatturato",12],["Il primo cliente sotto il 30% del fatturato",12],["Il peso dei primi clienti calcolato anno per anno",1]],
+ relazioni:["Un responsabile commerciale accanto a te",6],
+ assenza:["Deleghe chiare: l'azienda va avanti anche senza di te",9],
+ chiave:["Accordi per trattenere le persone chiave",6],
+ fornitori:["Un'alternativa pronta per ogni fornitore indispensabile",6],
+ contratti:["Contratti scritti con i clienti principali",6],
+ cause:["Il rischio di ogni causa aperta stimato e accantonato",3],
+ dati:["Vendite per cliente estraibili in pochi minuti",3],
+ esg:["Dati su consumi, sicurezza e persone raccolti in un file",3]
+};
 const BASEDOCS=["Ultimi tre bilanci approvati e depositati","Fatturato per cliente degli ultimi tre anni","Contratti con clienti e fornitori principali"];
 const label=o=>Array.isArray(o)?o[0]:o;
-const answerText=q=>{const i=ans[q.id];let t=label(q.o[i]);if(q.other===i&&extra[q.id])t+=": "+extra[q.id];return t};
+const picks=q=>{const a=ans[q.id];return a==null?[]:[].concat(a).filter(i=>q.o[i]!=null)};
+const answerText=q=>{if(q.multi)return picks(q).map(i=>label(q.o[i])).join("; ");const i=ans[q.id];let t=label(q.o[i]);if(q.other===i&&extra[q.id])t+=": "+extra[q.id];return t};
+const val=q=>{const p=picks(q);return p.length?Math.max(...p.map(i=>q.o[i][1])):0};
+const answered=q=>picks(q).length>0;
+function objOf(q){
+ const e=OBJ[q.id];if(!e||!answered(q)||val(q)>=3)return null;
+ if(typeof e[0]==="string")return{t:e[0],m:e[1]};
+ const x=e[picks(q)[0]];return x?{t:x[0],m:x[1]}:null;
+}
+function objectives(){
+ const seen=new Set(),out=[];
+ Q.filter(q=>q.a).forEach(q=>{const o=objOf(q);if(!o||seen.has(o.t))return;seen.add(o.t);out.push({t:o.t,m:o.m,a:q.a,id:q.id,p:Math.max(1,Math.round((3-val(q))*100/(3*nScored)))})});
+ return out.sort((x,y)=>y.p-x.p||x.m-y.m);
+}
+const mesiTxt=m=>m<=1?"circa un mese":`circa ${m} mesi`;
 const box=$("box"),head=$("head");
 const scrollBox=()=>box.scrollIntoView({block:"start",behavior:reduce?"auto":"smooth"});
 let ans={},extra={},step=0,contact={},result=null,resumed=false;
@@ -373,7 +437,7 @@ function renderStep(focus){
  <p class="stepttl" id="stepttl" tabindex="-1">Passo ${step+1} di ${STEPS.length}: <b>${STEPS[step]}</b></p>`;
  if(resumed)h+=`<div class="resume"><span>Ho ripreso il check da dove l'avevi lasciato.</span><button type="button" id="reset">Ricomincia da capo</button></div>`;
  if(!last){
-  h+=Q.filter(q=>q.s===step).map(q=>`<fieldset class="q" id="q-${q.id}"><legend>${esc(q.t)}</legend>${q.h?`<p class="qhint">${esc(q.h)}</p>`:""}<div class="opts">${q.o.map((o,i)=>`<label class="opt"><input type="radio" name="${q.id}" value="${i}" ${ans[q.id]===i?"checked":""}>${esc(label(o))}</label>`).join("")}</div>${q.other!=null?`<div class="other" id="ow-${q.id}" ${ans[q.id]===q.other?"":"hidden"}><label for="o-${q.id}">${esc(q.otherLabel)}</label><input id="o-${q.id}" value="${esc(extra[q.id]||"")}" autocomplete="off"></div>`:""}</fieldset>`).join("");
+  h+=Q.filter(q=>q.s===step).map(q=>`<fieldset class="q" id="q-${q.id}"><legend>${esc(q.t)}</legend>${q.h?`<p class="qhint">${esc(q.h)}</p>`:""}<div class="opts">${q.o.map((o,i)=>`<label class="opt"><input type="${q.multi?"checkbox":"radio"}" name="${q.id}" value="${i}" ${(q.multi?picks(q).includes(i):ans[q.id]===i)?"checked":""}>${esc(label(o))}</label>`).join("")}</div>${q.other!=null?`<div class="other" id="ow-${q.id}" ${ans[q.id]===q.other?"":"hidden"}><label for="o-${q.id}">${esc(q.otherLabel)}</label><input id="o-${q.id}" value="${esc(extra[q.id]||"")}" autocomplete="off"></div>`:""}</fieldset>`).join("");
  }else{
   h+=`<p style="margin-bottom:22px">Ti mostro subito la tua fascia in questa pagina. Le risposte arrivano a me, così posso scriverti se vuoi approfondire.</p>
   <div class="field"><label for="f-nome">Nome e cognome</label><input id="f-nome" autocomplete="name" value="${esc(contact.nome||"")}"></div>
@@ -391,10 +455,10 @@ function readStep(){
  if(step<STEPS.length-1){
   let first=null,msg="";
   Q.filter(q=>q.s===step).forEach(q=>{
-   const c=box.querySelector(`input[name="${q.id}"]:checked`),fs=$("q-"+q.id);
+   const cs=[...box.querySelectorAll(`input[name="${q.id}"]:checked`)],fs=$("q-"+q.id);
    if(q.other!=null)extra[q.id]=$("o-"+q.id).value.trim();
-   if(!c){fs.classList.add("miss");first=first||fs;msg="Rispondi a tutte le domande di questo passo per andare avanti.";return}
-   ans[q.id]=+c.value;fs.classList.remove("miss");
+   if(!cs.length){fs.classList.add("miss");first=first||fs;msg="Rispondi a tutte le domande di questo passo per andare avanti.";return}
+   ans[q.id]=q.multi?cs.map(c=>+c.value):+cs[0].value;fs.classList.remove("miss");
    if(q.other===ans[q.id]&&!extra[q.id]){first=first||fs;msg=msg||"Scrivi in quale settore lavora l'azienda.";if(!first.contains(document.activeElement))setTimeout(()=>$("o-"+q.id).focus(),50)}
   });
   save();
@@ -410,7 +474,7 @@ function readStep(){
 }
 function score(){
  const per={};let tot=0;
- Q.filter(q=>q.a).forEach(q=>{const v=q.o[ans[q.id]][1];tot+=v;(per[q.a]=per[q.a]||[]).push(v)});
+ Q.filter(q=>q.a).forEach(q=>{const v=val(q);tot+=v;(per[q.a]=per[q.a]||[]).push(v)});
  const idx=Math.round(tot/(3*nScored)*100);
  const r5=v=>Math.round(v/5)*5;
  const low=Math.max(0,r5(idx-10)),high=Math.min(100,r5(idx+10));
@@ -425,14 +489,30 @@ async function sendAnswers(){
  let ok=true;
  if(!contact.hp){
   const lines={};Q.forEach(q=>{lines[q.t]=answerText(q)});
-  ok=await post(Object.assign({_subject:`Nuovo check: ${contact.nome}, fascia ${result.low}-${result.high}`,"Nome":contact.nome,"Email":contact.email,"Telefono":contact.tel||"-","Azienda":contact.az||"-","Indice (stima)":result.idx,"Fascia mostrata":"tra "+result.low+" e "+result.high,"Livello":lvlOf(result.idx)[2],"Aree da guardare":result.weak.map(k=>AREE[k][0]).join(", ")||"nessuna in evidenza","Pagina":location.href.split("#")[0]},lines));
+  ok=await post(Object.assign({_subject:`Nuovo check: ${contact.nome}, fascia ${result.low}-${result.high}`,"Nome":contact.nome,"Email":contact.email,"Telefono":contact.tel||"-","Azienda":contact.az||"-","Indice (stima)":result.idx,"Fascia mostrata":"tra "+result.low+" e "+result.high,"Livello":lvlOf(result.idx)[2],"Aree da guardare":result.weak.map(k=>AREE[k][0]).join(", ")||"nessuna in evidenza","Obiettivi proposti":objectives().slice(0,4).map(o=>o.t+" (+"+o.p+")").join("; ")||"nessuno","Pagina":location.href.split("#")[0]},lines));
  }
  s.className="status "+(ok?"ok":"bad");
  if(ok)s.textContent="Ho ricevuto le tue risposte. Ti scrivo entro 48 ore.";
  else{s.innerHTML=failMsg("le tue risposte"," Il tuo risultato resta comunque in questa pagina.");s.querySelector("[data-retry]").addEventListener("click",sendAnswers)}
 }
-const SAMPLE_PRI=["Mettere per iscritto gli accordi con i clienti che pesano di più","Separare le spese personali da quelle dell'azienda","Preparare ogni mese una pagina con i numeri chiave"];
-const SAMPLE_PIANO=["Primo trimestre: contratti e documenti","Secondo trimestre: numeri e controllo","Terzo trimestre: persone e deleghe","Quarto trimestre: rimisurazione"];
+function prioritiesHTML(r){
+ const obs=objectives();
+ let rows=r.weak.map(k=>{const o=obs.find(x=>x.a===k);return o?{k,o,hi:r.aree[k]<50}:null}).filter(Boolean);
+ if(!rows.length)rows=obs.slice(0,3).map(o=>({k:o.a,o,hi:false}));
+ if(!rows.length)return `<div class="prow"><b>1. Conferma sui documenti</b><span class="blur" aria-hidden="true">Dalle risposte non emergono priorità. Il quick scan verifica che i documenti dicano lo stesso.</span></div>`;
+ return rows.map(({k,o,hi},i)=>`<div class="prow"><b>${i+1}. ${AREE[k][0]}</b><span class="blur" aria-hidden="true">${esc(o.t)}. Impatto sul prezzo ${hi?"alto":"medio"}, da sistemare in ${mesiTxt(o.m)}.</span></div>`).join("");
+}
+function goalsHTML(){
+ const obs=objectives().slice(0,4);
+ if(!obs.length)return `<div class="fakeline"><span>Mantenere l'azienda in ordine fino alla vendita</span></div>`;
+ return obs.map(o=>`<div class="fakeline"><span>${esc(o.t)}</span><span class="pts">+${o.p} punti</span></div>`).join("");
+}
+function planHTML(){
+ const obs=objectives(),B=[["Primo trimestre",o=>o.m<=3],["Secondo trimestre",o=>o.m>3&&o.m<=6],["Secondo semestre",o=>o.m>6]];
+ const rows=B.map(([n,f])=>{const l=obs.filter(f);if(!l.length)return null;const t=l.slice(0,2).map(o=>o.t.charAt(0).toLowerCase()+o.t.slice(1)).join("; ");return `${n}: ${t}${l.length>2?` e altri ${l.length-2}`:""}`}).filter(Boolean);
+ rows.push("A 12 mesi: rimisurazione dell'indice");
+ return rows.map(t=>`<div class="fakeline"><span>${esc(t)}</span></div>`).join("");
+}
 function gapHTML(idx){
  const nxt=LIV.find(([a])=>a>idx);
  if(!nxt)return `<p class="gapnote">Sei già nella fascia di Pronta per il mercato. Il quick scan serve a confermarlo sui documenti.</p>`;
@@ -442,7 +522,7 @@ function gapHTML(idx){
 function weakHTML(r){
  if(!r.weak.length)return `<ul class="weak"><li><b class="wk">Nessuna area debole evidente</b><span class="why">Dalle tue risposte non emergono punti critici. La verifica sui documenti dirà se è davvero così.</span></li></ul>`;
  return `<ul class="weak">${r.weak.map(k=>{
-  const qs=Q.filter(q=>q.a===k&&ans[q.id]!=null&&q.o[ans[q.id]][1]<3).sort((x,y)=>q1(x)-q1(y)).slice(0,2);
+  const qs=Q.filter(q=>q.a===k&&answered(q)&&val(q)<3).sort((x,y)=>q1(x)-q1(y)).slice(0,2);
   let h=`<li><b class="wk">${AREE[k][0]}</b><span class="why">${AREE[k][1]}</span>`;
   if(qs.length){
    h+=`<span class="lab">Le tue risposte</span><ul>${qs.map(q=>`<li><span class="qq">${esc(q.t)}</span><span class="aa">${esc(answerText(q))}</span></li>`).join("")}</ul>`;
@@ -452,7 +532,7 @@ function weakHTML(r){
   return h+"</li>";
  }).join("")}</ul>`;
 }
-const q1=q=>q.o[ans[q.id]][1];
+const q1=val;
 function strongHTML(r){
  const ok=Object.keys(AREE).filter(k=>r.aree&&r.aree[k]>=83);
  if(!ok.length)return `<p class="small">Per ora nessuna area è del tutto in ordine. Succede spesso, soprattutto la prima volta: le aree qui sotto ti dicono da dove partire.</p>`;
@@ -460,7 +540,7 @@ function strongHTML(r){
 }
 function docsHTML(){
  const list=[];
- Q.filter(q=>q.a&&ans[q.id]!=null&&q1(q)<=1).sort((x,y)=>q1(x)-q1(y)).forEach(q=>{const d=TIPS[q.id][2];if(!list.includes(d))list.push(d)});
+ Q.filter(q=>q.a&&answered(q)&&q1(q)<=1).sort((x,y)=>q1(x)-q1(y)).forEach(q=>{const d=TIPS[q.id][2];if(!list.includes(d))list.push(d)});
  BASEDOCS.forEach(d=>{if(list.length<3&&!list.includes(d))list.push(d)});
  return `<ul class="docs">${list.slice(0,6).map(d=>`<li><span class="box" aria-hidden="true"></span><span>${d}</span></li>`).join("")}</ul>`;
 }
@@ -489,12 +569,12 @@ function renderResult(r,c,fresh){
    <div class="arows">${Object.keys(AREE).map(k=>`<div class="arow"><span>${AREE[k][0]}</span><span class="abar blur" aria-hidden="true"><i style="width:${Math.max(8,r.aree&&r.aree[k]!=null?r.aree[k]:50)}%"></i></span></div>`).join("")}</div>
   </section>
   <section><h4>Priorità per impatto sul prezzo</h4>
-   ${(r.weak.length?r.weak:["FIN","COM","ORG"]).map((k,i)=>`<div class="prow"><b>${i+1}. ${AREE[k][0]}</b><span class="blur" aria-hidden="true">${SAMPLE_PRI[i]}. Impatto sul prezzo alto, da sistemare in 3 o 6 mesi.</span></div>`).join("")}
+   ${full?prioritiesHTML(r):""}
   </section>
   <div class="locked">
    <div class="blur" aria-hidden="true">
-    <section><h4>I tuoi obiettivi</h4>${OBIETTIVI.map(([t,p])=>`<div class="fakeline"><span>${t}</span><span class="pts">+${p} punti</span></div>`).join("")}</section>
-    <section><h4>Piano a 12 mesi</h4>${SAMPLE_PIANO.map(t=>`<div class="fakeline"><span>${t}</span></div>`).join("")}</section>
+    <section><h4>I tuoi obiettivi</h4>${full?goalsHTML():""}</section>
+    <section><h4>Piano a 12 mesi</h4>${full?planHTML():""}</section>
    </div>
    <div class="lock"><b>Il report completo arriva con il quick scan</b><a class="btn" href="quick-scan.html">Scopri il quick scan</a></div>
   </div>
@@ -518,8 +598,10 @@ box.addEventListener("click",e=>{
  else if(t.id==="reset"){ans={};extra={};step=0;contact={};result=null;resumed=false;store.del(STORE);store.del(ESITO);renderStep(true)}
 });
 box.addEventListener("change",e=>{
- const fs=e.target.closest("fieldset.q");if(!fs||e.target.type!=="radio")return;
- fs.classList.remove("miss");ans[e.target.name]=+e.target.value;
+ const fs=e.target.closest("fieldset.q");if(!fs||(e.target.type!=="radio"&&e.target.type!=="checkbox"))return;
+ fs.classList.remove("miss");
+ if(e.target.type==="checkbox"){const v=[...fs.querySelectorAll("input:checked")].map(c=>+c.value);if(v.length)ans[e.target.name]=v;else delete ans[e.target.name]}
+ else ans[e.target.name]=+e.target.value;
  const q=Q.find(x=>x.id===e.target.name);
  if(q&&q.other!=null){const w=$("ow-"+q.id);w.hidden=ans[q.id]!==q.other;if(!w.hidden)$("o-"+q.id).focus()}
  save();if(!box.querySelector("fieldset.q.miss"))$("err").textContent="";

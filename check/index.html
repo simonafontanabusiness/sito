@@ -126,6 +126,7 @@ details p+p{margin-top:-8px}
 .status.ok{background:var(--ok-bg);color:var(--ok)}
 .status.bad{background:var(--err-bg);color:var(--err)}
 .status.bad a{color:inherit;font-weight:600}
+.status .mailbtn{display:inline-block;margin:8px 8px 0 0;border:2px solid currentColor;border-radius:999px;padding:8px 16px;min-height:44px;font-weight:600;font-size:15px;text-decoration:none;color:inherit}
 .status button{display:inline-block;margin-top:8px;background:none;border:2px solid currentColor;border-radius:999px;padding:6px 16px;min-height:44px;font-weight:600;font-size:15px;font-family:inherit;color:inherit;cursor:pointer}
 
 footer{padding:36px max(5vw,20px) 44px;font-size:15px;color:var(--soft);border-top:1px solid var(--line)}
@@ -220,7 +221,7 @@ footer p{max-width:60ch}
   <p class="lead">Funziona come un gioco serio: un numero da far crescere, quattro livelli da superare, degli obiettivi per arrivarci. Decidi tu fino a dove andare.</p>
  </div>
  <ol class="track">
-  <li><span class="node">1</span><div><h3>Check gratuito online</h3><p>Rispondi a 22 domande e vedi subito una fascia indicativa del tuo indice, il livello e le aree dove un compratore guarderebbe per primo.</p><span class="tag">Gratuito, circa 8 minuti</span></div></li>
+  <li><span class="node">1</span><div><h3>Check gratuito online</h3><p>Rispondi a 26 domande e vedi subito una fascia indicativa del tuo indice, il livello e le aree dove un compratore guarderebbe per primo.</p><span class="tag">Gratuito, circa 8 minuti</span></div></li>
   <li><span class="node">2</span><div><h3>Quick scan</h3><p>Un colloquio con me e la lettura dei tuoi documenti. L'indice diventa un numero verificato, con le priorità ordinate per quanto pesano sul prezzo.</p></div></li>
   <li><span class="node">3</span><div><h3>Obiettivi</h3><p>Ogni punto debole diventa un obiettivo con i suoi punti. Alcuni li porti avanti in autonomia, altri con un professionista: il tuo, oppure uno che ti indico io.</p><span class="tag">Con i tuoi tempi</span></div></li>
   <li><span class="node">4</span><div><h3>Rimisurazione</h3><p>Rimisuriamo l'indice. I punti salgono solo con miglioramenti verificati sui documenti, così il numero resta credibile anche agli occhi di un compratore.</p><span class="tag">Tra 6 e 12 mesi</span></div></li>
@@ -256,7 +257,7 @@ footer p{max-width:60ch}
 <section class="band sand"><div class="wrap">
  <h2>Domande frequenti</h2>
  <div class="faq">
-  <details><summary>Il check è davvero gratuito?</summary><p>Sì. Sono 22 domande a scelta multipla, circa 8 minuti, e non ti impegni a nulla.</p></details>
+  <details><summary>Il check è davvero gratuito?</summary><p>Sì. Sono 26 domande a scelta multipla, circa 8 minuti, e non ti impegni a nulla.</p></details>
   <details><summary>Chi legge le mie risposte?</summary><p>Solo io. Non le condivido con nessuno e le uso soltanto per risponderti.</p></details>
   <details><summary>Quanto è affidabile il risultato del check?</summary><p>È una prima fascia indicativa, basata su quello che dichiari tu. Per questo ti mostro un intervallo e non un numero preciso. Il numero verificato arriva con il quick scan, dopo il colloquio e la lettura dei documenti.</p></details>
   <details><summary>Devo aver già deciso di vendere?</summary><p>No. Il check serve proprio a chi ci sta pensando: prima si comincia, più tempo c'è per preparare l'azienda.</p></details>
@@ -278,7 +279,7 @@ footer p{max-width:60ch}
 const EMAIL="simona@simonafontana.com";
 const ENDPOINT="https://formsubmit.co/ajax/"+EMAIL;
 const PRIVACY_URL="https://simonafontana.com/privacy";
-const ESITO="sf-check-esito";
+const ESITO="sf-check-esito-v2";
 const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id);
@@ -315,16 +316,45 @@ const store={
  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},
  del(k){try{localStorage.removeItem(k)}catch(e){}}
 };
-async function post(body){
- const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),15000);
+/* Invio: prima la funzione del sito (/api/invia: mail con Brevo e copia in archivio su Cloudflare),
+   poi FormSubmit come riserva. Se non riesce nessuno dei due, l'invio resta in attesa nel browser
+   e riparte da solo alla visita successiva. */
+const SEND_FN="/api/invia";
+const PENDING="sf-invii-in-attesa";
+let lastBody=null;
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+async function call(url,body){
+ const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),12000);
  try{
-  const r=await fetch(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(Object.assign({_template:"table",_captcha:"false"},body)),signal:ctl.signal});
-  if(!r.ok)return false;
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),signal:ctl.signal});
   const j=await r.json().catch(()=>({}));
-  return j.success===true||j.success==="true";
- }catch(e){return false}finally{clearTimeout(tm)}
+  return{ok:r.ok,j};
+ }catch(e){return{ok:false,j:{}}}finally{clearTimeout(tm)}
 }
-function failMsg(what,extra=""){return `Non sono riuscita a ricevere ${what}. Controlla la connessione e riprova, oppure scrivimi a <a href="mailto:${EMAIL}">${EMAIL}</a>.${extra}<br><button type="button" data-retry="1">Riprova l'invio</button>`}
+async function deliver(body){
+ const full=Object.assign({_template:"table",_captcha:"false"},body);
+ const a=await call(SEND_FN,full);
+ if(a.ok&&a.j.sent)return true;
+ const b=await call(ENDPOINT,full);
+ if(b.ok&&(b.j.success===true||b.j.success==="true"))return true;
+ return!!(a.ok&&a.j.saved);
+}
+async function post(body){
+ lastBody=body;
+ const ok=await deliver(body);
+ let q=(store.get(PENDING)||[]).filter(x=>!same(x,body));
+ if(!ok)q.push(body);
+ q.length?store.set(PENDING,q.slice(-5)):store.del(PENDING);
+ return ok;
+}
+(async()=>{const q=store.get(PENDING);if(!Array.isArray(q)||!q.length)return;const left=[];for(const b of q){if(!(await deliver(b)))left.push(b)}left.length?store.set(PENDING,left):store.del(PENDING)})();
+function mailtoHref(){
+ const b=lastBody||{};
+ let t=Object.entries(b).filter(([k])=>k[0]!=="_").map(([k,v])=>k+": "+v).join("\n");
+ if(t.length>900)t=t.slice(0,900)+"…";
+ return`mailto:${EMAIL}?subject=${encodeURIComponent(b._subject||"Dal sito")}&body=${encodeURIComponent(t)}`;
+}
+function failMsg(what,extra=""){return `Non sono riuscita a ricevere ${what} in questo momento. Riprova tra poco oppure usa la tua email: il messaggio è già pronto.${extra}<br><a class="mailbtn" href="${esc(mailtoHref())}">Manda con la tua email</a><button type="button" data-retry="1">Riprova l'invio</button>`}
 
 $("levels").innerHTML=LIV.map(([,,n,c,t])=>`<div><i style="background:${c}"></i><b>${n}</b><p>${t}</p></div>`).join("");
 const START=57;
